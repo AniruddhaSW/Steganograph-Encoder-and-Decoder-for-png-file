@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Digital Dead Drop</title>
+    <!-- REMOVED: Tone.js script tag --><style>
+        /* --- Base & Font --- */
+        :root {
+            --matrix-green: #00ff41;
+            --dark-bg: #0a0a0a;
+            --medium-bg: #1a1a1a;
+            --border-color: #00ff41;
+            --text-color: #00ff41;
+            --link-color: #00ffff;
+            --error-color: #ff004f;
+            --success-color: #00ff41;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Consolas', 'Courier New', monospace;
+            background-color: var(--dark-bg);
+            color: var(--text-color);
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+            overflow: hidden; /* Hide body scrollbars */
+        }
+
+        /* --- NEW: Matrix Background Canvas --- */
+        #matrix-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1; /* Behind the terminal */
+        }
+
+        /* --- Terminal Window --- */
+        .terminal {
+            width: 100%;
+            max-width: 1400px;
+            /* UPDATED: Made background translucent */
+            background: rgba(26, 26, 26, 0.85); /* 85% opacity version of #1a1a1a */
+            border: 2px solid var(--border-color);
+            border-radius: 8px;
+            box-shadow: 0 0 25px rgba(0, 255, 65, 0.3);
+            overflow: hidden;
+            opacity: 0;
+            animation: fadeIn 1s forwards;
+            
+            /* UPDATED: Added position and z-index */
+            position: relative;
+            z-index: 2; /* In front of the background */
+            max-height: calc(100vh - 40px);
+            overflow-y: auto;
+        }
+
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+
+        .title-bar {
+            background: var(--border-color);
+            color: var(--dark-bg);
+            padding: 8px 12px;
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* REMOVED: ::after pseudo-element for [_][X] */
+        .title-bar::after {
+            content: ""; /* Explicitly set to empty string */
+        }
+
+        /* --- Status Box --- */
+        #status-box {
+            padding: 10px 15px;
+            font-weight: bold;
+            text-align: center;
+            display: none;
+            transition: all 0.3s;
+        }
+        #status-box.success {
+            display: block;
+            background: var(--success-color);
+            color: var(--dark-bg);
+        }
+        #status-box.error {
+            display: block;
+            background: var(--error-color);
+            color: #ffffff;
+        }
+        #status-box.loading {
+            display: block;
+            background: #f0f0f0;
+            color: var(--dark-bg);
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            50% { opacity: 0.6; }
+        }
+
+        /* --- Main Content Layout --- */
+        .content {
+            display: flex;
+            flex-direction: row;
+        }
+
+        .column {
+            flex: 1;
+            padding: 20px;
+        }
+
+        .column:first-child {
+            border-right: 1px dashed var(--border-color);
+        }
+
+        h2 {
+            text-shadow: 0 0 8px var(--border-color);
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 5px;
+        }
+
+        /* --- Form Elements --- */
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 0.9em;
+            font-weight: bold;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 150px;
+            /* UPDATED: Made background translucent */
+            background: rgba(34, 34, 34, 0.8); /* 80% opacity version of #222 */
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            padding: 10px;
+            font-family: inherit;
+            resize: vertical;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--link-color);
+            box-shadow: 0 0 10px rgba(0, 255, 255, 0.3);
+        }
+
+        /* --- Custom File Input --- */
+        input[type="file"] {
+            display: none;
+        }
+        .file-label {
+            display: inline-block;
+            background: transparent;
+            color: var(--text-color);
+            border: 1px solid var(--border-color);
+            padding: 10px 15px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            width: 100%;
+            text-align: center;
+        }
+        .file-label:hover {
+            background: var(--border-color);
+            color: var(--dark-bg);
+        }
+        #file-name-encode, #file-name-decode {
+            font-size: 0.8em;
+            color: var(--link-color);
+            margin-top: 5px;
+            height: 1.2em;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* --- Buttons --- */
+        .btn {
+            background: transparent;
+            color: var(--text-color);
+            border: 1px solid var(--border-color);
+            padding: 12px 15px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            width: 100%;
+            font-family: inherit;
+            font-size: 1em;
+            font-weight: bold;
+            margin-top: 15px;
+        }
+
+        .btn:hover {
+            background: var(--border-color);
+            color: var(--dark-bg);
+        }
+
+        .btn:disabled {
+            border-color: #555;
+            color: #555;
+            cursor: not-allowed;
+            background: transparent;
+        }
+
+        /* --- Result Areas --- */
+        #encode-result, #decode-result-box {
+            margin-top: 20px;
+        }
+
+        #decode-result-box {
+            width: 100%;
+            min-height: 150px;
+            /* UPDATED: Made background translucent */
+            background: rgba(34, 34, 34, 0.8); /* 80% opacity version of #222 */
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            padding: 10px;
+            font-family: inherit;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        
+        .download-link {
+            display: block;
+            background: var(--success-color);
+            color: var(--dark-bg);
+            padding: 10px;
+            text-align: center;
+            text-decoration: none;
+            font-weight: bold;
+            margin-bottom: 10px;
+            transition: all 0.2s ease;
+        }
+        .download-link:hover {
+            opacity: 0.8;
+        }
+        
+        #gmail-btn {
+            background: #c71610;
+            border-color: #c71610;
+            color: #ffffff;
+        }
+        #gmail-btn:hover {
+            background: #f44336;
+            color: #ffffff;
+        }
+
+        /* --- Responsive --- */
+        @media (max-width: 900px) {
+            .content {
+                flex-direction: column;
+            }
+            .column:first-child {
+                border-right: none;
+                border-bottom: 1px dashed var(--border-color);
+            }
+            body {
+                padding: 10px;
+            }
+        }
+
+    </style>
+</head><body>
+
+    <!-- NEW: Background Canvas --><canvas id="matrix-bg"></canvas>
+
+    <div class="terminal">
+        <div class="title-bar">The Digital Dead Drop v2.0</div>
+        
+        <!-- Status Box for Errors/Success --><div id="status-box"></div>
+
+        <div class="content">
+            <!-- Encoder Column (MOVED TO LEFT) --><div class="column" id="encoder-col">
+                <h2>[ ENCODE ]</h2>
+                
+                <label for="encode-file-btn" class="file-label">Select Cover Image (.png, .jpg)</label>
+                <input type="file" id="encode-file-btn" accept="image/png, image/jpeg">
+                <div id="file-name-encode">No file selected.</div>
+
+                <label for="secret-message" style="margin-top: 15px;">Enter Secret Message:</label>
+                <textarea id="secret-message" rows="8" placeholder="Your secret goes here..."></textarea>
+                
+                <button id="encode-btn" class="btn">Encode & Download Image</button>
+                
+                <div id="encode-result">
+                    <!-- Download and Gmail links will be injected here --></div>
+            </div>
+
+            <!-- Decoder Column (MOVED TO RIGHT) --><div class="column" id="decoder-col">
+                <h2>[ DECODE ]</h2>
+                
+                <label for="decode-file-btn" class="file-label">Select Stego Image (.png)</label>
+                <input type="file" id="decode-file-btn" accept="image/png">
+                <div id="file-name-decode">No file selected.</div>
+
+                <button id="decode-btn" class="btn">Decode Image</button>
+
+                <label for="decode-result-box" style="margin-top: 15px;">Revealed Message:</label>
+                <div id="decode-result-box" aria-live="polite">[Decoded message will appear here]</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden canvas for processing --><canvas id="processing-canvas" style="display:none;"></canvas>
+
+    <script>
+        // --- REMOVED: Sound Effects Engine ---
+
+        // --- DOM References ---
+        const encodeFileInput = document.getElementById('encode-file-btn');
+        const encodeFileName = document.getElementById('file-name-encode');
+        const decodeFileInput = document.getElementById('decode-file-btn');
+        const decodeFileName = document.getElementById('file-name-decode');
+        const messageText = document.getElementById('secret-message');
+        const encodeBtn = document.getElementById('encode-btn');
+        const decodeBtn = document.getElementById('decode-btn');
+        const encodeResult = document.getElementById('encode-result');
+        const decodeResultBox = document.getElementById('decode-result-box');
+        const canvas = document.getElementById('processing-canvas');
+        const ctx = canvas.getContext('2d');
+        const statusBox = document.getElementById('status-box');
+
+        const DELIMITER = "00000000".repeat(8); // 8 null characters
+        
+        // --- ADDED: Matrix Background ---
+        const matrixCanvas = document.getElementById('matrix-bg');
+        const matrixCtx = matrixCanvas.getContext('2d');
+
+        matrixCanvas.width = window.innerWidth;
+        matrixCanvas.height = window.innerHeight;
+
+        const katakana = '01';
+        const characters = katakana.split('');
+        const fontSize = 16;
+        let columns = Math.ceil(matrixCanvas.width / fontSize);
+
+        const drops = [];
+        for (let x = 0; x < columns; x++) {
+            drops[x] = 1;
+        }
+
+        // Get the computed style for the matrix green
+        let matrixGreenColor = getComputedStyle(document.documentElement).getPropertyValue('--matrix-green').trim();
+        // Fallback if the variable is not found
+        if (!matrixGreenColor) {
+            matrixGreenColor = '#00ff41';
+        }
+
+        function drawMatrix() {
+            matrixCtx.fillStyle = 'rgba(10, 10, 10, 0.05)'; // Translucent black to create a fading trail
+            matrixCtx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+
+            matrixCtx.fillStyle = matrixGreenColor;
+            matrixCtx.font = `${fontSize}px monospace`;
+
+            for (let i = 0; i < drops.length; i++) {
+                const text = characters[Math.floor(Math.random() * characters.length)];
+                matrixCtx.fillText(text, i * fontSize, drops[i] * fontSize);
+
+                if (drops[i] * fontSize > matrixCanvas.height && Math.random() > 0.975) {
+                    drops[i] = 0;
+                }
+                drops[i]++;
+            }
+        }
+
+        // Start the animation
+        let matrixInterval = setInterval(drawMatrix, 50);
+
+        // Adjust canvas on window resize
+        window.addEventListener('resize', () => {
+            matrixCanvas.width = window.innerWidth;
+            matrixCanvas.height = window.innerHeight;
+            // Recalculate columns
+            columns = Math.ceil(matrixCanvas.width / fontSize);
+            // Reset drops
+            drops.length = 0; // Clear old drops
+            for (let x = 0; x < columns; x++) {
+                drops[x] = 1;
+            }
+            // Re-fetch color in case CSS properties changed
+            matrixGreenColor = getComputedStyle(document.documentElement).getPropertyValue('--matrix-green').trim() || '#00ff41';
+        });
+
+        // --- Helper: Show Status Messages ---
+        function showStatus(message, type = 'loading', duration = 3000) {
+            statusBox.className = type;
+            statusBox.textContent = message;
+            
+            // Clear existing timeout if one exists
+            if (statusBox.timeoutId) {
+                clearTimeout(statusBox.timeoutId);
+            }
+            
+            if (duration) {
+                statusBox.timeoutId = setTimeout(() => {
+                    statusBox.className = '';
+                    statusBox.timeoutId = null;
+                }, duration);
+            }
+        }
+
+        // --- Helper: Text <-> Binary ---
+        function textToBinary(text) {
+            return text.split('').map(char => {
+                return char.charCodeAt(0).toString(2).padStart(8, '0');
+            }).join('');
+        }
+
+        function binaryToText(binary) {
+            let text = '';
+            for (let i = 0; i < binary.length; i += 8) {
+                const byte = binary.slice(i, i + 8);
+                if (byte.length === 8) {
+                    text += String.fromCharCode(parseInt(byte, 2));
+                }
+            }
+            return text;
+        }
+
+        // --- File Input Name Display ---
+        encodeFileInput.addEventListener('change', () => {
+            encodeFileName.textContent = encodeFileInput.files[0] ? encodeFileInput.files[0].name : 'No file selected.';
+            encodeResult.innerHTML = ''; // Clear old results
+        });
+        decodeFileInput.addEventListener('change', () => {
+            decodeFileName.textContent = decodeFileInput.files[0] ? decodeFileInput.files[0].name : 'No file selected.';
+            decodeResultBox.textContent = '[Waiting for decode...]';
+        });
+
+        // --- Encoder Logic ---
+        encodeBtn.addEventListener('click', () => {
+            const file = encodeFileInput.files[0];
+            const message = messageText.value;
+
+            if (!file || !message) {
+                showStatus('Error: Please select an image and enter a message.', 'error');
+                return;
+            }
+
+            showStatus('Encoding in progress... This may take a moment.', 'loading', null);
+            encodeResult.innerHTML = '';
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    // --- 1. Draw image to canvas ---
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    ctx.drawImage(img, 0, 0);
+
+                    // --- 2. Get pixel data ---
+                    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const data = imageData.data; // This is an array [R,G,B,A, R,G,B,A, ...]
+                    
+                    const binaryMessage = textToBinary(message) + DELIMITER;
+
+                    // --- 3. Check if message is too large ---
+                    const maxBits = data.length / 4 * 3;
+                    if (binaryMessage.length > maxBits) {
+                        showStatus('Error: Message is too large for this image.', 'error');
+                        return;
+                    }
+
+                    // --- 4. Encode message into pixel data ---
+                    let dataIndex = 0;
+                    for (let i = 0; i < data.length; i += 4) { // Iterate over pixels
+                        for (let j = 0; j < 3; j++) { // Iterate over R, G, B
+                            if (dataIndex < binaryMessage.length) {
+                                const bit = binaryMessage[dataIndex];
+                                // Clear the LSB and set it to the message bit
+                                data[i + j] = (data[i + j] & 0xFE) | parseInt(bit, 2);
+                                dataIndex++;
+                            }
+                        }
+                    }
+
+                    // --- 5. Put modified data back and generate links ---
+                    ctx.putImageData(imageData, 0, 0);
+                    
+                    const pngUrl = canvas.toDataURL('image/png');
+                    const downloadFileName = 'secret_image.png';
+
+                    // Create Download Link
+                    const downloadLink = document.createElement('a');
+                    downloadLink.href = pngUrl;
+                    downloadLink.download = downloadFileName;
+                    downloadLink.textContent = '1. Download Encoded Image';
+                    downloadLink.className = 'download-link';
+
+                    // Create Gmail Link
+                    const gmailLink = document.createElement('a');
+                    gmailLink.id = 'gmail-btn';
+                    gmailLink.className = 'btn';
+                    gmailLink.textContent = '2. Share via Gmail';
+                    gmailLink.target = '_blank';
+                    
+                    const emailSubject = "Classified Transmission";
+                    const emailBody = `[INSTRUCTIONS]\n\n1. Attach the '${downloadFileName}' file you just downloaded to this email.\n\n2. Send this to your contact.\n\n[MESSAGE FOR CONTACT]\nI've sent you a secure file. Please use the Digital Dead Drop tool to decode the hidden message.\n\n- End Transmission -`;
+                    gmailLink.href = `https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+                    
+                    encodeResult.appendChild(downloadLink);
+                    encodeResult.appendChild(gmailLink);
+                    
+                    showStatus('Encoding Complete! Your file is ready.', 'success');
+                };
+                img.onerror = () => {
+                     showStatus('Error: Could not load the selected image file.', 'error');
+                };
+                img.src = e.target.result;
+            };
+            reader.onerror = () => {
+                showStatus('Error: Could not read the selected file.', 'error');
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // --- Decoder Logic ---
+        decodeBtn.addEventListener('click', () => {
+            const file = decodeFileInput.files[0];
+            
+            if (!file) {
+                showStatus('Error: Please select a .png file to decode.', 'error');
+                return;
+            }
+
+            if (file.type !== 'image/png') {
+                 showStatus('Error: Invalid file. Please select a .png file.', 'error');
+                return;
+            }
+
+            showStatus('Decoding in progress...', 'loading', null);
+            decodeResultBox.textContent = '';
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    // --- 1. Draw image to canvas ---
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    ctx.drawImage(img, 0, 0);
+
+                    // --- 2. Get pixel data ---
+                    try {
+                        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                        const data = imageData.data;
+                        let extractedBinary = "";
+                        
+                        // --- 3. Decode message from pixel data ---
+                        for (let i = 0; i < data.length; i += 4) {
+                            for (let j = 0; j < 3; j++) { // Iterate over R, G, B
+                                const lsb = (data[i + j] & 1).toString();
+                                extractedBinary += lsb;
+                            }
+                            
+                            // --- 4. Check for delimiter ---
+                            const delimiterIndex = extractedBinary.indexOf(DELIMITER);
+                            if (delimiterIndex !== -1) {
+                                const secretBinary = extractedBinary.substring(0, delimiterIndex);
+                                const message = binaryToText(secretBinary);
+                                
+                                decodeResultBox.textContent = message || '[No hidden message found.]';
+                                showStatus('Decoding Complete!', 'success');
+                                return; // Found it!
+                            }
+                        }
+                        
+                        // --- 5. If loop finishes without finding delimiter ---
+                        decodeResultBox.textContent = '[No hidden message found in image.]';
+                        showStatus('Error: No message delimiter found.', 'error');
+
+                    } catch (err) {
+                        showStatus('Error: Could not process image data. File might be corrupt.', 'error');
+                        console.error(err);
+                    }
+                };
+                img.onerror = () => {
+                    showStatus('Error: Could not load the selected image file.', 'error');
+                };
+                img.src = e.target.result;
+            };
+            reader.onerror = () => {
+                showStatus('Error: Could not read the selected file.', 'error');
+            };
+            reader.readAsDataURL(file);
+        });
+
+    </script>
+</body>
+</html>
